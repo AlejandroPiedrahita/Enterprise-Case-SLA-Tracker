@@ -1,0 +1,281 @@
+<div class="page">
+  <header class="topbar">
+    <div>
+      <span class="badge">Portfolio Project 02 · Angular + Spring Boot (Docker) + Neon Postgres</span>
+      <h1>Enterprise Case &amp; SLA Tracker</h1>
+      <p class="subtitle">
+        Gestión de casos, cálculo automático de SLA, Login Dual (Cliente / Personal) y Chat de Comentarios · Por Luis Alejandro Piedrahita Gómez
+      </p>
+    </div>
+    <div style="display: flex; gap: 0.6rem; align-items: center; flex-wrap: wrap;">
+      <div class="status-pill" [class.ok]="backendStatus() === 'connected'" [class.demo]="backendStatus() === 'demo'">
+        <span class="dot"></span>
+        Spring Boot API: {{ backendStatus() === 'connected' ? 'Conectado' : backendStatus() === 'demo' ? 'Modo Demo Local' : 'Verificando...' }}
+      </div>
+      @if (currentUser(); as user) {
+        <div class="status-pill">
+          <span>{{ user.name }} ({{ user.role }})</span>
+          <button type="button" class="btn-link" (click)="logout()">Salir</button>
+        </div>
+      }
+    </div>
+  </header>
+
+  @if (!currentUser()) {
+    <section class="panel login-panel">
+      <h2>Iniciar Sesión (Portal de Clientes y Personal)</h2>
+      <p class="subtitle" style="margin-bottom: 1rem;">
+        Ingresa como <strong>Cliente</strong> para postear casos y chatear, o como <strong>Personal (Staff)</strong> para gestionar estados SLA y responder.
+      </p>
+      <div class="form-row" style="margin-bottom: 1rem;">
+        <input type="text" [(ngModel)]="loginName" placeholder="Tu nombre..." />
+        <input type="email" [(ngModel)]="loginEmail" placeholder="Tu correo..." />
+        <select [(ngModel)]="loginRole">
+          <option value="CLIENT">Cliente (CLIENT)</option>
+          <option value="STAFF">Personal de Soporte (STAFF)</option>
+        </select>
+        <button type="button" class="btn btn-primary" (click)="login()">Entrar</button>
+      </div>
+      <div style="display: flex; gap: 0.75rem; flex-wrap: wrap;">
+        <button type="button" class="btn btn-secondary" (click)="quickLogin('CLIENT')">Acceso Rápido: Cliente</button>
+        <button type="button" class="btn btn-secondary" (click)="quickLogin('STAFF')">Acceso Rápido: Personal (Staff)</button>
+      </div>
+    </section>
+  } @else {
+    <section class="kpi-grid">
+      <div class="kpi-card">
+        <span class="kpi-label">Total Casos</span>
+        <strong class="kpi-value">{{ kpis().total }}</strong>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">En Tiempo (SLA OK)</span>
+        <strong class="kpi-value success">{{ kpis().onTrack }}</strong>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Por Vencer (&le; 4h)</span>
+        <strong class="kpi-value warn">{{ kpis().atRisk }}</strong>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">SLA Vencido</span>
+        <strong class="kpi-value danger">{{ kpis().breached }}</strong>
+      </div>
+    </section>
+
+    @if (currentUser()?.role === 'CLIENT') {
+      <section class="panel create-panel">
+        <h2>Postear Nuevo Caso (Cliente)</h2>
+        <div style="display: flex; flex-direction: column; gap: 0.75rem;">
+          <div>
+            <label style="display: block; font-size: 0.82rem; color: #94a3b8; margin-bottom: 0.3rem;">Título del caso</label>
+            <input type="text" [(ngModel)]="newTitle" placeholder="Ej. Error al generar factura electrónica" style="width: 100%; box-sizing: border-box;" />
+          </div>
+          <div>
+            <label style="display: block; font-size: 0.82rem; color: #94a3b8; margin-bottom: 0.3rem;">Contexto / Comentario del caso</label>
+            <textarea
+              [(ngModel)]="newDescription"
+              rows="3"
+              placeholder="Describe qué ocurrió, pasos para reproducirlo o impacto..."
+              style="width: 100%; box-sizing: border-box; background: #0f172a; border: 1px solid #334155; color: #f8fafc; padding: 0.55rem 0.75rem; border-radius: 8px; font-size: 0.88rem; font-family: inherit;"
+            ></textarea>
+          </div>
+          <div style="display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; flex-wrap: wrap;">
+            <label class="btn btn-secondary" style="cursor: pointer;">
+              <input type="file" multiple (change)="onFilesSelected($event)" hidden />
+              Adjuntar archivos o imágenes ({{ newAttachments.length }})
+            </label>
+            <button type="button" class="btn btn-primary" (click)="createCase()">Enviar Caso</button>
+          </div>
+          @if (newAttachments.length > 0) {
+            <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+              @for (f of newAttachments; track $index) {
+                <span class="sev low" style="display: inline-flex; align-items: center; gap: 6px;">
+                  {{ f.name }} ({{ (f.size / 1024).toFixed(1) }} KB)
+                  <button type="button" class="btn-link" (click)="removeAttachment($index)" style="color: #f87171;">×</button>
+                </span>
+              }
+            </div>
+          }
+        </div>
+      </section>
+    }
+
+    <section class="panel">
+      <h2>Casos Activos ({{ cases().length }})</h2>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Código</th>
+                <th>Título</th>
+                <th>Prioridad</th>
+                <th>Asignado</th>
+                <th>SLA</th>
+                <th>Estado</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (c of cases(); track c.id) {
+                <tr [class.selected]="selectedCase()?.id === c.id" (click)="openCaseModal(c)">
+                  <td><code>{{ c.caseCode }}</code></td>
+                  <td>{{ c.title }}</td>
+                  <td>
+                    @if (currentUser()?.role === 'STAFF') {
+                      <select
+                        [value]="c.priority"
+                        (change)="changePriority(c, $event)"
+                        (click)="$event.stopPropagation()"
+                      >
+                        <option value="CRITICAL">CRITICAL (4h)</option>
+                        <option value="HIGH">HIGH (24h)</option>
+                        <option value="MEDIUM">MEDIUM (48h)</option>
+                        <option value="LOW">LOW (72h)</option>
+                      </select>
+                    } @else {
+                      <span class="sev" [class]="c.priority.toLowerCase()">{{ c.priority }}</span>
+                    }
+                  </td>
+                  <td>
+                    @if (currentUser()?.role === 'STAFF') {
+                      <select
+                        [value]="c.assignedTo"
+                        (change)="changeAssignee(c, $event)"
+                        (click)="$event.stopPropagation()"
+                      >
+                        <option value="Pendiente de Triage">Pendiente de Triage</option>
+                        @for (person of assignableStaff(); track person.id) {
+                          <option [value]="person.fullName">{{ person.fullName }} ({{ person.roleTitle }})</option>
+                        }
+                      </select>
+                    } @else {
+                      {{ c.assignedTo }}
+                    }
+                  </td>
+                  <td>
+                    <span class="sla-dot" [class]="getSlaState(c)"></span>
+                    {{ getSlaState(c) === 'ok' ? 'En tiempo' : getSlaState(c) === 'risk' ? 'Por vencer' : 'Vencido' }}
+                  </td>
+                  <td>
+                    <select
+                      [value]="c.status"
+                      [disabled]="currentUser()?.role !== 'STAFF'"
+                      (change)="changeStatus(c, $event)"
+                      (click)="$event.stopPropagation()"
+                    >
+                      <option value="OPEN">OPEN</option>
+                      <option value="IN_PROGRESS">IN_PROGRESS</option>
+                      <option value="RESOLVED">RESOLVED</option>
+                      <option value="CLOSED">CLOSED</option>
+                    </select>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </section>
+  }
+
+  @if (isModalOpen() && selectedCase(); as modalCase) {
+    <div class="modal-backdrop" (click)="closeCaseModal()">
+      <div class="modal-card" (click)="$event.stopPropagation()">
+        <div class="modal-header">
+          <div>
+            <span class="badge">{{ modalCase.caseCode }} · {{ modalCase.status }}</span>
+            <h2 style="margin: 0.25rem 0 0;">{{ modalCase.title }}</h2>
+          </div>
+          <button type="button" class="btn-link" style="font-size: 1.4rem;" (click)="closeCaseModal()">×</button>
+        </div>
+
+        <div class="modal-meta">
+          <span><strong>Prioridad:</strong> {{ modalCase.priority }}</span>
+          <span><strong>SLA Vence:</strong> {{ modalCase.slaDueAt | date: 'short' }}</span>
+          <span><strong>Asignado:</strong> {{ modalCase.assignedTo }}</span>
+        </div>
+
+        @if (modalCase.description) {
+          <div class="modal-section">
+            <h3>Contexto del Caso</h3>
+            <p class="modal-desc">{{ modalCase.description }}</p>
+          </div>
+        }
+
+        @if (modalCase.attachments && modalCase.attachments.length > 0) {
+          <div class="modal-section">
+            <h3>Archivos Adjuntos ({{ modalCase.attachments.length }})</h3>
+            <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+              @for (att of modalCase.attachments; track $index) {
+                <span class="sev low">{{ att.name }} ({{ (att.size / 1024).toFixed(1) }} KB)</span>
+              }
+            </div>
+          </div>
+        }
+
+        <div class="modal-section">
+          <div style="display: flex; gap: 0.5rem; margin-bottom: 0.75rem;">
+            <button
+              type="button"
+              class="btn"
+              [class.btn-primary]="modalTab() === 'comments'"
+              [class.btn-secondary]="modalTab() !== 'comments'"
+              (click)="modalTab.set('comments')"
+            >
+              Comentarios ({{ comments().length }})
+            </button>
+            <button
+              type="button"
+              class="btn"
+              [class.btn-primary]="modalTab() === 'audit'"
+              [class.btn-secondary]="modalTab() !== 'audit'"
+              (click)="modalTab.set('audit')"
+            >
+              Audit Trail ({{ getAuditForCase(modalCase.id).length }})
+            </button>
+          </div>
+
+          @if (modalTab() === 'comments') {
+            <div class="chat-box">
+              @for (msg of comments(); track msg.id) {
+                <div class="chat-msg" [class.staff]="msg.authorRole === 'STAFF'" [class.client]="msg.authorRole === 'CLIENT'">
+                  <div class="chat-meta">
+                    <strong>{{ msg.authorName }}</strong>
+                    <span class="sev" [class]="msg.authorRole === 'STAFF' ? 'medium' : 'low'">{{ msg.authorRole }}</span>
+                    <small>{{ msg.createdAt | date: 'shortTime' }}</small>
+                  </div>
+                  <p>{{ msg.message }}</p>
+                </div>
+              }
+            </div>
+            <div class="form-row" style="margin-top: 0.75rem;">
+              <input
+                type="text"
+                [(ngModel)]="newComment"
+                (keyup.enter)="sendComment()"
+                placeholder="Escribe un comentario..."
+              />
+              <button type="button" class="btn btn-primary" (click)="sendComment()">Enviar</button>
+            </div>
+          } @else {
+            @if (getAuditForCase(modalCase.id).length === 0) {
+              <p class="empty">No hay eventos de auditoría registrados.</p>
+            } @else {
+              <ul class="audit-list">
+                @for (a of getAuditForCase(modalCase.id); track a.id) {
+                  <li>
+                    <div>
+                      <strong>{{ a.action }}</strong>
+                      <small>{{ a.oldStatus ? a.oldStatus + ' → ' : '' }}{{ a.newStatus }} · por {{ a.actor }}</small>
+                      @if (a.notes) {
+                        <p class="audit-notes">{{ a.notes }}</p>
+                      }
+                    </div>
+                    <span class="date">{{ a.createdAt | date: 'short' }}</span>
+                  </li>
+                }
+              </ul>
+            }
+          }
+        </div>
+      </div>
+    </div>
+  }
+</div>
